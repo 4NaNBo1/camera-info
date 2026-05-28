@@ -1,0 +1,6 @@
+PyQt6>=6.6.0
+PyExifTool>=0.5.6
+ptpy>=0.3.2
+pyusb>=1.2.0
+gphoto2>=2.5.0; sys_platform != "win32"
+pyinstaller>=6.0.0

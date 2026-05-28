@@ -1,0 +1,100 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download ExifTool
+        run: |
+          EXIFTOOL_VERSION="13.59"
+          mkdir -p vendor/exiftool
+          curl -L -o /tmp/exiftool.tar.gz "https://exiftool.org/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz"
+          tar -xzf /tmp/exiftool.tar.gz -C /tmp/
+          cp "/tmp/Image-ExifTool-${EXIFTOOL_VERSION}/exiftool" vendor/exiftool/exiftool
+          cp -r "/tmp/Image-ExifTool-${EXIFTOOL_VERSION}/lib" vendor/exiftool/lib
+          chmod +x vendor/exiftool/exiftool
+
+      - name: Build app
+        run: python -m PyInstaller camera-info.spec --noconfirm
+
+      - name: Package
+        run: |
+          cd dist
+          zip -r ../CameraInfo-macOS.zip CameraInfo.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CameraInfo-macOS
+          path: CameraInfo-macOS.zip
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download ExifTool
+        shell: pwsh
+        run: |
+          $version = "13.59"
+          New-Item -ItemType Directory -Force -Path vendor\exiftool-win
+          Invoke-WebRequest -Uri "https://exiftool.org/exiftool-${version}_64.zip" -OutFile "$env:TEMP\exiftool.zip"
+          Expand-Archive -Force "$env:TEMP\exiftool.zip" "$env:TEMP\exiftool-tmp"
+          Copy-Item "$env:TEMP\exiftool-tmp\exiftool-${version}_64\exiftool(-k).exe" "vendor\exiftool-win\exiftool.exe"
+          Copy-Item -Recurse "$env:TEMP\exiftool-tmp\exiftool-${version}_64\exiftool_files" "vendor\exiftool-win\exiftool_files"
+
+      - name: Build exe
+        run: python -m PyInstaller camera-info.spec --noconfirm
+
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path dist\CameraInfo -DestinationPath CameraInfo-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CameraInfo-Windows
+          path: CameraInfo-Windows.zip
+
+  release:
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CameraInfo-macOS
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: CameraInfo-Windows
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: CameraInfo ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            CameraInfo-macOS.zip
+            CameraInfo-Windows.zip
